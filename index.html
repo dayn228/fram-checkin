@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Отметка">
+<meta name="referrer" content="no-referrer">
+<title>FRAM — Отметка</title>
+
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  /* Time-card look (H-D7): a punch card the worker stamps; site-sign yellow for
+     the one action, stamp red for the record, concrete grey around them. */
+  :root {
+    --concrete: #e6e8e3; --card: #fbfbf8; --ink: #17211d; --quiet: #5d6762; --rule: #c9cdc6;
+    --signal: #ffc61a; --signal-ink: #17211d; --stamp: #c4122f; --ok: #1d7a46; --warn: #a85a00;
+    --pad-top: max(env(safe-area-inset-top), 18px); --pad-bottom: max(env(safe-area-inset-bottom), 18px);
+    --font: "Onest", -apple-system, system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --concrete: #101512; --card: #1b221e; --ink: #eef1ec; --quiet: #9aa59f; --rule: #34403a;
+      --stamp: #ff5c6c; --ok: #4fd18b; --warn: #ffb44d; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--concrete); color: var(--ink); }
+  body { font-family: var(--font); -webkit-font-smoothing: antialiased; min-height: 100vh; min-height: 100dvh; }
+  .screen { display: none; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 460px; margin: 0 auto;
+    padding: var(--pad-top) 20px var(--pad-bottom); }
+  .screen.on { display: flex; }
+  .test { align-self: flex-start; font-size: 13px; font-weight: 600; color: var(--warn); border: 1.5px solid currentColor;
+    padding: 3px 10px; border-radius: 6px; margin-bottom: 12px; }
+  .clock { font-size: 76px; font-weight: 800; letter-spacing: -.035em; line-height: 1; font-variant-numeric: tabular-nums; margin: 10px 0 4px; }
+  .date { font-size: 17px; color: var(--quiet); margin: 0 0 26px; }
+  .date b { color: var(--ink); font-weight: 600; }
+  /* The card: perforated top edge, the worker's name, two slots to stamp. */
+  .ticket { position: relative; background: var(--card); border-radius: 6px 6px 16px 16px; padding: 22px 18px 18px;
+    box-shadow: 0 1px 0 var(--rule), 0 12px 28px -18px rgba(23,33,29,.35); }
+  .ticket::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 12px;
+    background: radial-gradient(circle at 8px 6px, var(--concrete) 5px, transparent 5.5px) 0 0 / 16px 12px repeat-x; }
+  .who { font-size: 22px; font-weight: 600; margin: 0 0 2px; }
+  .who-sub { font-size: 15px; color: var(--quiet); margin: 0 0 18px; }
+  .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .slot { position: relative; height: 112px; border: 1.5px dashed var(--rule); border-radius: 12px; padding: 12px; }
+  .slot .name { font-size: 15px; color: var(--quiet); }
+  .slot .empty { position: absolute; left: 12px; bottom: 12px; font-size: 15px; color: var(--quiet); }
+  .stamp { position: absolute; inset: 34px 10px 10px; display: grid; place-items: center; border: 3px solid var(--stamp);
+    border-radius: 10px; color: var(--stamp); transform: rotate(-6deg); text-align: center; line-height: 1.05; }
+  .stamp .t { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .stamp .p { font-size: 12px; font-weight: 600; }
+  .stamp.fresh { animation: thump .5s cubic-bezier(.3,1.6,.5,1) both; }
+  @keyframes thump { 0% { transform: rotate(-6deg) scale(2.2); opacity: 0; } 60% { opacity: 1; } 100% { transform: rotate(-6deg) scale(1); } }
+  .note { min-height: 48px; margin: 18px 2px 0; font-size: 16px; line-height: 1.4; }
+  .note.ok { color: var(--ok); } .note.warn { color: var(--warn); }
+  .spacer { flex: 1; min-height: 20px; }
+  button { font: inherit; border: 0; cursor: pointer; color: inherit; }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .act { position: relative; width: 100%; height: 72px; border-radius: 16px; background: var(--signal); color: var(--signal-ink);
+    font-size: 21px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 12px;
+    box-shadow: inset 0 -4px 0 rgba(0,0,0,.14); transition: transform .1s ease; }
+  .act:active { transform: translateY(2px); box-shadow: inset 0 -2px 0 rgba(0,0,0,.14); }
+  .act:disabled { background: var(--rule); color: var(--quiet); box-shadow: none; }
+  .act svg { width: 26px; height: 26px; }
+  .alt { width: 100%; height: 52px; margin-top: 8px; background: transparent; font-size: 17px; font-weight: 500; color: var(--quiet);
+    text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--rule); }
+  .hidden { display: none !important; }
+  h1 { font-size: 30px; font-weight: 800; letter-spacing: -.02em; margin: 18px 0 8px; }
+  .lead { color: var(--quiet); font-size: 17px; margin: 0 0 22px; line-height: 1.45; max-width: 34ch; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li { display: flex; gap: 16px; align-items: flex-start; padding: 14px 0; }
+  .steps li + li { border-top: 1.5px dashed var(--rule); }
+  .steps b { display: block; font-size: 18px; font-weight: 600; }
+  .steps .sub { display: block; color: var(--quiet); font-size: 15px; margin-top: 2px; }
+  .ico { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 2px solid var(--rule); display: grid; place-items: center; margin-top: 1px; }
+  .ico.wait { border-color: var(--ink); border-right-color: transparent; animation: spin .8s linear infinite; }
+  .ico.ok { border-color: var(--ok); background: var(--ok); }
+  .ico.ok::after { content: ""; width: 11px; height: 6px; border: solid var(--card); border-width: 0 0 2.5px 2.5px; transform: translateY(-1px) rotate(-45deg); }
+  .ico.no { border-color: var(--warn); color: var(--warn); }
+  .ico.no::after { content: "!"; font-weight: 800; font-size: 16px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .fail-mark { width: 64px; height: 64px; border: 3px solid var(--stamp); border-radius: 12px; color: var(--stamp); display: grid; place-items: center;
+    transform: rotate(-6deg); font-size: 34px; font-weight: 800; margin-top: 24px; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; } td { padding: 12px 0; vertical-align: top; }
+  tr + tr td { border-top: 1.5px dashed var(--rule); } td:first-child { color: var(--quiet); width: 42%; padding-right: 12px; }
+  td.yes { color: var(--ok); font-weight: 600; } td.no { color: var(--stamp); font-weight: 600; }
+  td.ua { font-size: 13px; color: var(--quiet); word-break: break-word; }
+  .shimmer { color: transparent; background: var(--rule); border-radius: 6px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<input id="fileInput" type="file" accept="image/*" capture="user" class="hidden">
+
+<section id="home" class="screen on">
+  <div id="testBadge" class="test hidden">Тестовая версия</div>
+  <div class="clock" id="clock" aria-live="off">--:--</div>
+  <p class="date" id="date"></p>
+  <div class="ticket">
+    <p class="who" id="who"><span class="shimmer">Загружаем имя</span></p>
+    <p class="who-sub" id="whoSub">Табель на сегодня</p>
+    <div class="slots">
+      <div class="slot" id="slotArrive"><span class="name">Приход</span><span class="empty">ещё нет</span></div>
+      <div class="slot" id="slotLeave"><span class="name">Уход</span><span class="empty">ещё нет</span></div>
+    </div>
+  </div>
+  <p class="note" id="note" role="status"></p>
+  <div class="spacer"></div>
+  <button class="act" id="mainBtn" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="mainLabel">Отметить приход</span></button>
+  <button class="alt" id="otherBtn">Отметить уход</button>
+</section>
+
+<section id="work" class="screen">
+  <h1 id="workTitle">Отмечаем приход</h1>
+  <p class="lead">Сделайте селфи на фронтальную камеру. Время и место приложение запишет само.</p>
+  <ul class="steps">
+    <li><span class="ico wait" id="icoPhoto"></span><span><b>Селфи</b><span class="sub" id="subPhoto">Откроется камера телефона</span></span></li>
+    <li><span class="ico wait" id="icoGps"></span><span><b>Место</b><span class="sub" id="subGps">Определяем по GPS</span></span></li>
+    <li><span class="ico" id="icoSend"></span><span><b>Запись в табель</b><span class="sub" id="subSend">Сразу после фото</span></span></li>
+  </ul>
+  <div class="spacer"></div>
+  <button class="act" id="retakeBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Открыть камеру снова</button>
+  <button class="alt" id="cancelBtn">Отменить</button>
+</section>
+
+<section id="fail" class="screen">
+  <div class="fail-mark" aria-hidden="true">!</div>
+  <h1 id="failTitle">Отметка не записана</h1>
+  <p class="lead" id="failNote"></p>
+  <div class="spacer"></div>
+  <button class="act" id="failBtn">Попробовать снова</button>
+  <button class="alt" id="failBack">Вернуться к табелю</button>
+</section>
+
+<section id="probe" class="screen">
+  <div id="testBadge2" class="test hidden">Тестовая версия</div>
+  <h1>Проверка телефона</h1>
+  <p class="lead">Проверяем геолокацию и камеру. Ничего не отправляется и не сохраняется.</p>
+  <div class="ticket"><table id="probeTable"><tr><td>Результат</td><td>появится после проверки</td></tr></table></div>
+  <div class="spacer"></div>
+  <button class="act" id="probeStart">Проверить геолокацию</button>
+  <button class="act hidden" id="probeCam" style="margin-top:10px">Проверить камеру</button>
+  <button class="alt hidden" id="probeCopy">Скопировать результат</button>
+</section>
+
+<script>
+var CONFIG = (function () { var q = new URLSearchParams(location.search); return { token: String(q.get('t') || '').slice(0, 64), probe: q.get('probe') === '1', test: true, api: "https://script.google.com/macros/s/AKfycbz9jUSsz9wztBwi43pO6q0-2N9dMhpajdp5vGh4YK0NhqqhoM8Ts08SUGmuL0M8nMCH/exec" }; })();
+var $ = function (id) { return document.getElementById(id); };
+var state = { name: '', arrive: '', leave: '' };
+var MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+var DAYS = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+var ERRORS = {
+  UNKNOWN_WORKER: ['Ссылка не подходит', 'Эта ссылка больше не действует. Попросите руководителя прислать новую.'],
+  BUSY: ['Сервер занят', 'Отметку не успели записать. Подождите несколько секунд и попробуйте снова.'],
+  NETWORK: ['Нет связи', 'Телефон не смог связаться с сервером. Отойдите туда, где есть сигнал, и попробуйте снова.'],
+  PHOTO_TOO_BIG: ['Фото слишком большое', 'Сделайте селфи ещё раз.'],
+  NO_PHOTO: ['Нет селфи', 'Без селфи отметка не записывается. Нажмите «Попробовать снова» и сделайте фото.'],
+  SERVER: ['Отметка не записана', 'На сервере произошла ошибка. Попробуйте снова через минуту.'] };
+
+function show(id) {
+  ['home', 'work', 'fail', 'probe'].forEach(function (s) { $(s).classList.toggle('on', s === id); });
+  window.scrollTo(0, 0);
+}
+if (CONFIG.test) { $('testBadge').classList.remove('hidden'); $('testBadge2').classList.remove('hidden'); }
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+function tick() {
+  var d = new Date();
+  $('clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  $('date').innerHTML = '';
+  var b = document.createElement('b'); b.textContent = DAYS[d.getDay()];
+  $('date').appendChild(b); $('date').appendChild(document.createTextNode(', ' + d.getDate() + ' ' + MONTHS[d.getMonth()]));
+}
+tick(); setInterval(tick, 10000);
+
+function fillSlot(id, label, time, place, fresh) {
+  var slot = $(id); slot.innerHTML = '';
+  var n = document.createElement('span'); n.className = 'name'; n.textContent = label; slot.appendChild(n);
+  if (!time) { var e = document.createElement('span'); e.className = 'empty'; e.textContent = 'ещё нет'; slot.appendChild(e); return; }
+  var st = document.createElement('div'); st.className = 'stamp' + (fresh ? ' fresh' : '');
+  st.innerHTML = '<div><div class="t"></div><div class="p"></div></div>';
+  st.querySelector('.t').textContent = time; st.querySelector('.p').textContent = place || 'записано';
+  slot.appendChild(st);
+}
+function render(fresh) {
+  $('who').textContent = state.name || 'Табель';
+  $('whoSub').textContent = state.name ? 'Табель на сегодня' : '';
+  fillSlot('slotArrive', 'Приход', state.arrive, state.arrivePlace, fresh === 'ARRIVE');
+  fillSlot('slotLeave', 'Уход', state.leave, state.leavePlace, fresh === 'LEAVE');
+  var main = $('mainBtn'), other = $('otherBtn');
+  main.disabled = false; other.classList.remove('hidden');
+  if (!state.arrive && !state.leave) { $('mainLabel').textContent = 'Отметить приход'; main.dataset.kind = 'ARRIVE'; other.textContent = 'Отметить уход'; other.dataset.kind = 'LEAVE'; }
+  else if (!state.leave) { $('mainLabel').textContent = 'Отметить уход'; main.dataset.kind = 'LEAVE'; other.classList.add('hidden'); }
+  else { $('mainLabel').textContent = 'Смена закрыта'; main.disabled = true; other.classList.add('hidden'); }
+}
+function setNote(text, cls) { $('note').textContent = text; $('note').className = 'note' + (cls ? ' ' + cls : ''); }
+
+function randomId() {
+  var a = new Uint8Array(16); window.crypto.getRandomValues(a);
+  return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+}
+function storageOk() { try { localStorage.setItem('fram_att_probe', '1'); return localStorage.getItem('fram_att_probe') === '1'; } catch (e) { return false; } }
+function deviceId() {
+  try { var id = localStorage.getItem('fram_att_device'); if (!id) { id = randomId(); localStorage.setItem('fram_att_device', id); } return id; }
+  catch (e) { return ''; }
+}
+function getPosition() {
+  return new Promise(function (resolve) {
+    if (!navigator.geolocation) return resolve({ error: 'геолокация недоступна' });
+    navigator.geolocation.getCurrentPosition(function (p) {
+      resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: p.coords.accuracy });
+    }, function (err) { resolve({ error: err.code === 1 ? 'доступ к месту запрещён' : 'место не найдено' }); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  });
+}
+function toJpeg(src, w, h) {
+  var scale = Math.min(1, 640 / Math.max(w, h));
+  var c = document.createElement('canvas'); c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.7).split(',')[1];
+}
+// The phone's own camera through a file input (H-D6). It must be opened
+// inside the tap itself: Safari refuses a picker opened later.
+function fileSelfie(input) {
+  return new Promise(function (resolve) {
+    input.onchange = function () {
+      var f = input.files && input.files[0]; if (!f) return resolve({ photo: '', ageMs: null });
+      var ageMs = f.lastModified ? Date.now() - f.lastModified : null;
+      var img = new Image(); img.onload = function () { resolve({ photo: toJpeg(img, img.naturalWidth, img.naturalHeight), ageMs: ageMs }); URL.revokeObjectURL(img.src); };
+      img.onerror = function () { resolve({ photo: '', ageMs: ageMs }); };
+      img.src = URL.createObjectURL(f);
+    };
+  });
+}
+// Inside Apps Script the page talks through google.script.run. On the outside
+// site (H-D9) it posts to the web app's /exec with no cookies, so a phone
+// signed in to several Google accounts cannot break it.
+function send(fn, arg) {
+  if (window.google && google.script && google.script.run) {
+    return new Promise(function (ok, bad) { google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](arg); });
+  }
+  return fetch(CONFIG.api, { method: 'POST', credentials: 'omit', redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, arg: arg }) })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+}
+function call(fn, arg, tries) {
+  return send(fn, arg).catch(function () {
+    if (tries > 1) return new Promise(function (w) { setTimeout(w, 4000); }).then(function () { return call(fn, arg, tries - 1); });
+    return { ok: false, error: 'NETWORK' };
+  });
+}
+function setStep(name, cls, text) { $('ico' + name).className = 'ico ' + cls; if (text != null) $('sub' + name).textContent = text; }
+
+var current = null;
+function start(kind) {
+  var input = $('fileInput'); input.value = '';
+  var shotP = fileSelfie(input);
+  input.click(); // inside the tap, so every browser opens the camera
+  current = current && current.kind === kind ? current : { kind: kind, submissionId: randomId(), clientTimeMs: Date.now(), posP: getPosition() };
+  $('workTitle').textContent = kind === 'ARRIVE' ? 'Отмечаем приход' : 'Отмечаем уход';
+  setStep('Photo', 'wait', 'Откроется камера телефона'); setStep('Gps', 'wait', 'Определяем по GPS'); setStep('Send', '', 'Сразу после фото');
+  show('work');
+  var job = current;
+  job.posP.then(function (pos) {
+    if (job !== current) return;
+    if (pos.error) setStep('Gps', 'no', 'Не найдено: ' + pos.error + '. Отметка всё равно запишется');
+    else setStep('Gps', 'ok', 'Найдено, точность ' + Math.round(pos.accuracyM) + ' м');
+  });
+  shotP.then(function (shot) {
+    if (job !== current) return;
+    if (!shot.photo) { setStep('Photo', 'no', 'Фото не сделано. Нажмите «Открыть камеру снова»'); return; }
+    setStep('Photo', 'ok', 'Сделано'); setStep('Send', 'wait', 'Записываем…');
+    return job.posP.then(function (pos) {
+      return call('submitCheckIn', { token: CONFIG.token, kind: job.kind, lat: pos.lat, lng: pos.lng, accuracyM: pos.accuracyM,
+        deviceId: deviceId(), photo: shot.photo, photoAgeMs: shot.ageMs, clientTimeMs: job.clientTimeMs, submissionId: job.submissionId }, 3);
+    }).then(function (r) {
+      if (job !== current) return;
+      if (r && r.ok) { current = null; finish(r); } else fail((r && r.error) || 'SERVER');
+    });
+  });
+}
+function finish(r) {
+  var place = r.onSite ? (r.siteName || 'на объекте') : 'вне объекта';
+  if (r.kind === 'ARRIVE') { state.arrive = state.arrive || r.time; state.arrivePlace = place; }
+  else { state.leave = state.leave || r.time; state.leavePlace = place; }
+  show('home'); render(r.duplicate ? null : r.kind);
+  if (r.duplicate) setNote((r.kind === 'ARRIVE' ? 'Приход' : 'Уход') + ' уже был записан в ' + r.time + '.', '');
+  else if (!r.onSite) setNote('Записано в ' + r.time + ', но вы не на объекте. Руководитель увидит это в отчёте.', 'warn');
+  else setNote(r.kind === 'ARRIVE' ? 'Приход записан в ' + r.time + '. Хорошего дня.' : 'Уход записан в ' + r.time + '. Спасибо за работу.', 'ok');
+}
+function fail(code) {
+  var e = ERRORS[code] || ERRORS.SERVER;
+  $('failTitle').textContent = e[0]; $('failNote').textContent = e[1];
+  $('failBtn').classList.toggle('hidden', code === 'UNKNOWN_WORKER');
+  $('failBack').classList.toggle('hidden', code === 'UNKNOWN_WORKER');
+  show('fail');
+}
+
+$('mainBtn').onclick = function () { start(this.dataset.kind); };
+$('otherBtn').onclick = function () { start(this.dataset.kind); };
+$('retakeBtn').onclick = function () { if (current) start(current.kind); };
+$('cancelBtn').onclick = function () { current = null; show('home'); };
+$('failBtn').onclick = function () { if (current) start(current.kind); else show('home'); };
+$('failBack').onclick = function () { current = null; show('home'); };
+
+// Phone test page (?probe=1): checks what this phone can do, sends nothing.
+var probeLines = [];
+function probeRow(name, value, ok, cls) {
+  if (!probeLines.length) $('probeTable').innerHTML = '';
+  probeLines.push(name + ': ' + value);
+  var tr = document.createElement('tr'); tr.innerHTML = '<td></td><td></td>';
+  tr.children[0].textContent = name; tr.children[1].textContent = value;
+  if (ok === true) tr.children[1].className = 'yes'; if (ok === false) tr.children[1].className = 'no'; if (cls) tr.children[1].className = cls;
+  $('probeTable').appendChild(tr);
+}
+$('probeStart').onclick = function () {
+  var btn = this; btn.disabled = true; probeLines = [];
+  probeRow('Телефон', navigator.userAgent, null, 'ua');
+  var st = storageOk(); probeRow('Память браузера', st ? 'работает' : 'не работает', st);
+  getPosition().then(function (p) {
+    probeRow('Геолокация', p.error ? 'не работает: ' + p.error : 'работает, точность ' + Math.round(p.accuracyM) + ' м', !p.error);
+    btn.disabled = false; btn.classList.add('hidden');
+    $('probeCam').classList.remove('hidden'); $('probeCopy').classList.remove('hidden');
+  });
+};
+$('probeCam').onclick = function () {
+  var input = $('fileInput'); input.value = '';
+  var p = fileSelfie(input); input.click();
+  p.then(function (shot) {
+    probeRow('Камера', shot.photo ? 'работает, фото ' + Math.round(shot.photo.length * 3 / 4 / 1024) + ' КБ, снято ' +
+      (shot.ageMs == null ? '?' : Math.round(shot.ageMs / 1000) + ' с назад') : 'фото не получено', !!shot.photo);
+  });
+};
+$('probeCopy').onclick = function () {
+  var text = probeLines.join('\n'), btn = this;
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { btn.textContent = 'Скопировано'; });
+};
+
+if (CONFIG.probe) {
+  show('probe');
+} else {
+  $('mainBtn').disabled = true;
+  call('getToday', CONFIG.token, 2).then(function (r) {
+    if (!r || !r.ok) return fail((r && r.error) || 'SERVER');
+    state = { name: r.name || '', arrive: r.arrive || '', leave: r.leave || '' };
+    render();
+  });
+}
+</script>
+</body>
+</html>
